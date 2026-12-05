@@ -1,36 +1,71 @@
+import 'dotenv/config'
 import { Pool } from 'pg'
 import { Kysely, PostgresDialect, CamelCasePlugin } from 'kysely'
 
-import { Mission, Reservation, Ticket } from './types';
+import { LunarBase, Mission, Reservation, Ticket } from './types'
 
 interface Database {
+    lunarBases: LunarBase,
     missions: Mission,
     reservations: Reservation,
-    tickets: Ticket,
+    tickets: Ticket
 }
+
+const connectionString = process.env.DATABASE_URL
+if (!connectionString) throw new Error('Defina DATABASE_URL (veja .env.example).')
 
 const dialect = new PostgresDialect({
     pool: new Pool({
-        connectionString: 'postgresql://postgres.krrervcoctipgpfauaxd:HP5YXzRmgufzJzQW@aws-0-us-east-2.pooler.supabase.com:5432/postgres',
+        connectionString,
         ssl: { rejectUnauthorized: false }
     })
 })
 
 export const db = new Kysely<Database>({
     dialect,
-    plugins: [new CamelCasePlugin()],
+    plugins: [new CamelCasePlugin()]
 })
 
+// ---- lunar bases ----
+
+export async function cleanLunarBase(base: LunarBase) {
+    await db
+        .deleteFrom('missions')
+        .where('baseId', '=', base.id)
+        .execute()
+    await deleteLunarBase(base.id)
+}
+
+export async function cleanAndInsertLunarBase(base: LunarBase) {
+    await cleanLunarBase(base)
+    await insertLunarBase(base)
+}
+
+export async function insertLunarBase(base: LunarBase) {
+    await db
+        .insertInto('lunarBases')
+        .values(base)
+        .execute()
+}
+
+export async function deleteLunarBase(id: string) {
+    await db
+        .deleteFrom('lunarBases')
+        .where('id', '=', id)
+        .execute()
+}
+
 // ---- missions ----
+
 export async function cleanMission(mission: Mission) {
-    await deleteReservation(mission.id);
-    await deleteTicket(mission.id);
-    await deleteMission(mission.id);
+    await deleteTicket(mission.id)
+    await deleteReservation(mission.id)
+    await deleteMission(mission.id)
 }
 
 export async function cleanAndInsertMission(mission: Mission) {
-    await cleanMission(mission);
-    await insertMission(mission);
+    await cleanMission(mission)
+    await insertMission(mission)
 }
 
 export async function insertMission(mission: Mission) {
@@ -48,14 +83,30 @@ export async function deleteMission(id: string) {
 }
 
 // ---- reservations ----
-export async function deleteReservation(MissionId: string) {
+
+export async function insertReservation(reservation: Reservation) {
+    await db
+        .insertInto('reservations')
+        .values(reservation)
+        .execute()
+}
+
+export async function deleteReservation(missionId: string) {
     await db
         .deleteFrom('reservations')
-        .where('missionId', '=', MissionId)
+        .where('missionId', '=', missionId)
         .execute()
 }
 
 // ---- tickets ----
+
+export async function insertTickets(tickets: Ticket[]) {
+    await db
+        .insertInto('tickets')
+        .values(tickets)
+        .execute()
+}
+
 export async function deleteTicket(missionId: string) {
     await db
         .deleteFrom('tickets')

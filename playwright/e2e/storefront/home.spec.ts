@@ -1,13 +1,13 @@
-import { test, expect } from '../../support';
+import { test, expect } from '../../support'
 
-test('deve validar o titulo na aba do navegador', async ({ page, app }) => {
-  await app.store.homePage.go();
+test('deve validar o titulo na aba do navegador', async ({ app }) => {
+  await app.store.homePage.go()
 
-  await expect(page).toHaveTitle(/Lunar Pass/);
-});
+  await expect(app.store.homePage.page).toHaveTitle(/Lunar Pass/)
+})
 
-test('deve validar o slogan na página inicial', async ({ app }) => {
-  await app.store.homePage.go();
+test('deve ter exibir o slogan na homepage', async ({ app }) => {
+  await app.store.homePage.go()
 
-  await expect(app.store.homePage.slogan).toBeVisible();
-});
+  await expect(app.store.homePage.slogan).toBeVisible()
+})

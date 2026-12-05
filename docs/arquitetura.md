@@ -1,206 +1,272 @@
-# Storefront Lunar Pass: Especificação de Aceitação
+# Arquitetura e Estrutura de Testes — LunarPass
 
-## Objetivo de negócio
-
-Permitir que viajantes busquem missões espaciais, escolham seus assentos na cabine, informem os dados dos passageiros, realizem o pagamento e recebam o ticket de confirmação da reserva.
-
-**Ator:** Viajante.
-
-## Como ler este documento
-
-- Os cenários em Gherkin são a fonte de verdade dos requisitos e critérios de aceitação.
-- Cada cenário é independente: traz as regras de negócio, as pré-condições, os dados e os resultados esperados no próprio texto.
-- Tudo o que não está definido está na seção **Lacunas e decisões pendentes**, no final. Nada ali foi transformado em cenário.
+**Projeto:** LunarPass Test Automation  
+**Stack Tecnológica:** Playwright, TypeScript, Kysely, PostgreSQL (Supabase)  
+**Objetivo:** Estabelecer o padrão arquitetural, organização de pastas e boas práticas para automação de testes ponta a ponta (E2E) modularizada.
 
 ---
 
-## Funcionalidade: Busca de Missões
+## 1. Visão Geral e Princípios Arquiteturais
 
-### Cenário: Buscar missões para todas as bases lunares disponíveis
+A arquitetura de testes do **LunarPass** foi projetada para suportar múltiplos módulos (`mission-control`, `storefront`) de forma isolada, garantindo manutenibilidade, confiabilidade, velocidade e baixo acoplamento entre a camada de negócio e os seletores visuais da interface.
 
-*Regras de negócio:* existem 4 bases lunares disponíveis (Alpha, Orion, Aurora e Selene) e as missões são de ida e volta, com duração de 7 dias. Uma busca sem seleção de bases (ou com todas selecionadas) retorna missões para todas as bases.
+O repositório está organizado para coexistir, no futuro, com o código da aplicação: a automação vive exclusivamente em `playwright/` e a aplicação fica reservada em `src/`. A configuração mestre (`playwright.config.ts`) permanece na raiz e aponta apenas para os specs em `playwright/e2e/`.
 
-**Dado** que o catálogo de missões da Lunar Pass está disponível  
-**Quando** eu busco missões sem aplicar filtro de base lunar  
-**Então** eu visualizo missões com destino a qualquer uma das quatro bases (Alpha, Orion, Aurora e Selene)  
-**E** os resultados são ordenados pela data de partida mais próxima
+### Pilares Arquiteturais
 
-### Cenário: Buscar missões filtrando por uma base específica
+1. **Fixtures First & Dependency Injection (DI):**  
+   Eliminação de instanciações manuais de classes (`new LoginPage(page)`) diretamente nos testes. O runner do Playwright é estendido para injetar um fixture centralizado (`app`), agrupado por módulo (`app.mission`, `app.store`), fornecendo acesso tipado e sob demanda a todas as páginas e componentes.
 
-*Regras de negócio:* existem 4 bases lunares disponíveis (Alpha, Orion, Aurora e Selene) e as missões são de ida e volta, com duração de 7 dias.
+2. **Page Component Object Model (PCOM) Modular:**  
+   As páginas e componentes pertencem aos seus respectivos módulos (`playwright/support/pages/mission-control/`, `playwright/support/pages/storefront/`). Apenas componentes efetivamente compartilhados entre dois ou mais módulos residem em `playwright/support/pages/shared/` (como `Toast`).
 
-**Dado** que o catálogo de missões da Lunar Pass está disponível  
-**Quando** eu aplico o filtro pela Base Lunar Alpha  
-**Então** a lista exibe apenas missões com destino à Base Lunar Alpha  
-**E** o resumo indica quais filtros estão ativos e a quantidade de resultados
+3. **Data Management Híbrido (Database Direct Seeding):**  
+   Controle de pré-condições e massa de dados diretamente no banco de dados via **Kysely**, aplicando operações atômicas de limpeza e inserção (`cleanMission`, `cleanAndInsertMission`). Isso reduz o tempo de preparação de cenários e evita testes lentos baseados em navegação desnecessária de UI.
 
-### Cenário: Lidar com ausência de missões para os filtros
+4. **Locators Semânticos e Resilientes (A11y-driven):**  
+   Adoção de localizadores orientados à acessibilidade (`getByRole`, `getByLabel`, `getByPlaceholder`). Evita-se o uso de classes CSS transitórias e caminhos relacionais de XPath (como `/..`), reduzindo a fragilidade dos testes perante alterações de design.
 
-*Regras de negócio:* existem 4 bases lunares disponíveis (Alpha, Orion, Aurora e Selene). A busca pode resultar em zero missões.
-
-**Dado** que o catálogo de missões da Lunar Pass está disponível  
-**E** que não existem missões vigentes para a Base Lunar Aurora  
-**Quando** eu aplico o filtro por essa base  
-**Então** eu sou avisado de que nenhuma missão atende aos filtros  
-**E** visualizo um atalho para limpar a busca e ver todas as missões
-
-### Cenário: Missão esgotada aparece nos resultados sem opção de reserva
-
-*Regras de negócio:* missões totalmente ocupadas aparecem como "Esgotado" e não podem ser reservadas.
-
-**Dado** que o catálogo de missões da Lunar Pass está disponível  
-**E** que existe uma missão para a Base Lunar Selene sem assentos disponíveis  
-**Quando** eu busco por essa base  
-**Então** essa missão aparece nos resultados identificada como "Esgotado"  
-**E** eu não tenho a opção de iniciar a reserva para ela
+5. **Isolamento e Paralelismo Total:**  
+   Cada teste é concebido como uma unidade atômica e independente. Cada teste deve utilizar IDs de missão exclusivos para viabilizar execução multi-worker paralela sem condições de corrida (*race conditions*).
 
 ---
 
-## Funcionalidade: Mapa de Assentos
+## 2. Estrutura de Diretórios do Projeto
 
-### Cenário: Impedir o avanço sem seleção mínima de assentos
+Organização do repositório com a automação isolada da aplicação:
 
-*Regras de negócio:* cada missão tem no máximo 4 assentos na cabine do foguete (A1, A2, B1 e B2). Os assentos têm três estados: disponível, selecionado e ocupado.
-
-**Dado** que estou no mapa de assentos de uma missão com vagas  
-**Quando** eu tento avançar para a etapa de passageiros sem escolher nenhum assento  
-**Então** o sistema não permite o avanço  
-**E** eu sou instruído a selecionar pelo menos um lugar na cabine
-
-### Cenário: Avançar com seleção máxima de assentos permitida
-
-*Regras de negócio:* cada missão tem no máximo 4 assentos na cabine do foguete (A1, A2, B1 e B2). Os assentos têm três estados: disponível, selecionado e ocupado.
-
-**Dado** que estou no mapa de assentos de uma missão com vagas  
-**Quando** eu seleciono todos os quatro assentos disponíveis (A1, A2, B1 e B2)  
-**Então** o valor total é calculado para os quatro passageiros  
-**E** eu consigo avançar para a identificação dos passageiros
-
-### Cenário: Tentar selecionar assento já ocupado
-
-*Regras de negócio:* os assentos têm três estados: disponível, selecionado e ocupado. Um assento ocupado bloqueia a reserva.
-
-**Dado** que estou no mapa de assentos de uma missão com vagas  
-**E** que o assento A1 já foi comprado em outra reserva  
-**Quando** eu tento selecionar o assento A1  
-**Então** a seleção não é efetuada  
-**E** eu sou avisado de que o lugar está ocupado e preciso escolher outro
-
----
-
-## Funcionalidade: Passageiros
-
-*Regras de negócio comuns aos cenários desta funcionalidade:* o Nome do passageiro deve ter de 3 a 120 caracteres. O Passaporte deve ter de 5 a 30 caracteres e é salvo em letras maiúsculas (uppercase).
-
-### Cenário: Aceitar nome com 3 caracteres e passaporte com 5 caracteres (mínimos válidos)
-
-*Regras de negócio:* Nome de 3 a 120 caracteres; Passaporte de 5 a 30 caracteres, salvo em uppercase.
-
-**Dado** que estou na etapa de passageiros com assentos já selecionados  
-**Quando** eu preencho o formulário de passageiro com um nome de 3 caracteres e passaporte de 5 caracteres  
-**Então** a validação retorna sucesso
-
-### Cenário: Aceitar nome com 120 caracteres e passaporte com 30 caracteres (máximos válidos)
-
-*Regras de negócio:* Nome de 3 a 120 caracteres; Passaporte de 5 a 30 caracteres, salvo em uppercase.
-
-**Dado** que estou na etapa de passageiros com assentos já selecionados  
-**Quando** eu preencho o formulário de passageiro com um nome de 120 caracteres e passaporte de 30 caracteres  
-**Então** a validação retorna sucesso
-
-### Cenário: Recusar nome com 2 caracteres (abaixo do limite mínimo)
-
-*Regras de negócio:* Nome de 3 a 120 caracteres; Passaporte de 5 a 30 caracteres, salvo em uppercase.
-
-**Dado** que estou na etapa de passageiros com assentos já selecionados  
-**Quando** eu preencho o formulário de passageiro com um nome de 2 caracteres e passaporte de 15 caracteres  
-**Então** a validação retorna erro  
-**E** a mensagem indica que o campo Nome é inválido e este ganha foco
-
-### Cenário: Recusar nome com 121 caracteres (acima do limite máximo)
-
-*Regras de negócio:* Nome de 3 a 120 caracteres; Passaporte de 5 a 30 caracteres, salvo em uppercase.
-
-**Dado** que estou na etapa de passageiros com assentos já selecionados  
-**Quando** eu preencho o formulário de passageiro com um nome de 121 caracteres e passaporte de 15 caracteres  
-**Então** a validação retorna erro  
-**E** a mensagem indica que o campo Nome é inválido e este ganha foco
-
-### Cenário: Recusar passaporte com 4 caracteres (abaixo do limite mínimo)
-
-*Regras de negócio:* Nome de 3 a 120 caracteres; Passaporte de 5 a 30 caracteres, salvo em uppercase.
-
-**Dado** que estou na etapa de passageiros com assentos já selecionados  
-**Quando** eu preencho o formulário de passageiro com um nome de 30 caracteres e passaporte de 4 caracteres  
-**Então** a validação retorna erro  
-**E** a mensagem indica que o campo Passaporte é inválido e este ganha foco
-
-### Cenário: Recusar passaporte com 31 caracteres (acima do limite máximo)
-
-*Regras de negócio:* Nome de 3 a 120 caracteres; Passaporte de 5 a 30 caracteres, salvo em uppercase.
-
-**Dado** que estou na etapa de passageiros com assentos já selecionados  
-**Quando** eu preencho o formulário de passageiro com um nome de 30 caracteres e passaporte de 31 caracteres  
-**Então** a validação retorna erro  
-**E** a mensagem indica que o campo Passaporte é inválido e este ganha foco
+```plaintext
+lunarpass-tests/
+├── docs/                                   # Documentações técnicas e guias do projeto
+│   ├── aderencia.md                        # Análise de aderência de seletores e acessibilidade
+│   ├── arquitetura.md                      # Este documento de arquitetura
+│   ├── storefront.md                       # Regras de negócio e especificações funcionais
+│   └── prompts/                            # Prompts e instruções de automação
+├── playwright/                             # Automação Playwright (única área de testes)
+│   ├── e2e/                                # Especificações de teste (*.spec.ts) por módulo
+│   │   ├── mission-control/                # Testes do módulo Mission Control
+│   │   │   ├── login.spec.ts               # Validações de fluxos de autenticação
+│   │   │   └── register.spec.ts            # Validações de cadastro e integridade de missões
+│   │   └── storefront/                     # Testes do módulo Storefront
+│   │       └── home.spec.ts                # Validações da vitrine pública de missões
+│   └── support/                            # Fixtures, dados, helpers e Page Objects
+│       ├── pages/                          # Abstração de telas (Page Objects)
+│       │   ├── mission-control/            # Páginas e componentes exclusivos do Mission Control
+│       │   │   ├── dash.page.ts            # Painel de controle e listagem de missões
+│       │   │   ├── login.page.ts           # Formulário de autenticação
+│       │   │   ├── navbar.ts               # Barra de navegação do Mission Control
+│       │   │   └── register.page.ts        # Formulário de cadastro de missões
+│       │   ├── shared/                     # Componentes compartilhados entre múltiplos módulos
+│       │   │   └── toast.ts                # Feedback flutuante e notificações do sistema
+│       │   └── storefront/                 # Páginas e componentes exclusivos do Storefront
+│       │       └── home.page.ts            # Vitrine pública e landing page
+│       ├── db.ts                           # Conexão com banco via Kysely e queries de apoio agrupadas
+│       ├── helpers.ts                      # Funções utilitárias puras (datas, formatações)
+│       ├── index.ts                        # Extensão do runner do Playwright e fixture { app } agrupada
+│       └── types.ts                        # Tipagem e interfaces do modelo de domínio
+├── src/                                    # Reservado para o código da aplicação (repositório compartilhado)
+├── package.json                            # Dependências, scripts e metadados do projeto
+├── playwright.config.ts                    # Configuração mestre com projects por módulo
+└── yarn.lock                               # Lockfile do gerenciador de pacotes
+```
 
 ---
 
-## Funcionalidade: Pagamento e Emissão do Ticket
+## 3. Detalhamento das Camadas
 
-### Cenário: Emissão de tickets com sucesso após pagamento aprovado
+### 3.1. Camada de Fixtures e Injeção de Dependências (`playwright/support/index.ts`)
 
-*Regras de negócio:* o pagamento é simulado e os cartões de teste definem a aprovação.
+A inicialização e o ciclo de vida dos Page Objects são gerenciados através da extensão do objeto `test` nativo do Playwright, com os objetos agrupados pelo módulo de negócio:
 
-**Dado** que estou na etapa de pagamento com os dados dos passageiros preenchidos corretamente  
-**Quando** eu submeto um pagamento com um cartão de teste válido  
-**Então** minha reserva é confirmada com um código de seis caracteres  
-**E** é emitida uma passagem para cada passageiro associado aos assentos  
-**E** eu recebo a informação de que a cobrança foi apenas uma simulação
+```typescript
+import { test as base, expect, Page } from '@playwright/test'
 
-### Cenário: Manter dados na tela quando o pagamento é recusado
+import { LoginPage } from './pages/mission-control/login.page'
+import { DashPage } from './pages/mission-control/dash.page'
+import { RegisterPage } from './pages/mission-control/register.page'
+import { Navbar } from './pages/mission-control/navbar'
 
-*Regras de negócio:* o pagamento é simulado e os cartões de teste definem a aprovação. Cartões que não são de teste resultam em erro de dados.
+import { HomePage } from './pages/storefront/home.page'
 
-**Dado** que estou na etapa de pagamento com os dados dos passageiros preenchidos corretamente  
-**Quando** eu submeto o pagamento utilizando um cartão não pertencente aos de teste  
-**Então** o pagamento não é aprovado por dados incorretos  
-**E** eu permaneço na tela de pagamento com meus dados preservados para corrigir o erro
+import { Toast } from './pages/shared/toast'
 
-### Cenário: Bloqueio da reserva por concorrência de assentos no momento do processamento
+const createApp = (page: Page) => ({
+  mission: {
+    loginPage: new LoginPage(page),
+    dashPage: new DashPage(page),
+    registerPage: new RegisterPage(page),
+    navbar: new Navbar(page),
+  },
+  store: {
+    homePage: new HomePage(page),
+  },
+  toast: new Toast(page),
+})
 
-*Regras de negócio:* se outra pessoa comprar os assentos durante o fluxo, a reserva é bloqueada no momento do pagamento.
+type App = ReturnType<typeof createApp>
 
-**Dado** que estou na etapa de pagamento com os dados dos passageiros preenchidos corretamente  
-**E** que os assentos da minha seleção foram confirmados por outra pessoa instantes antes  
-**Quando** eu submeto o pagamento  
-**Então** a minha reserva falha  
-**E** eu sou avisado de que o assento acabou de ser ocupado e preciso escolher outro lugar
+export const test = base.extend<{ app: App }>({
+  app: async ({ page }, use) => {
+    await use(createApp(page))
+  },
+})
+
+export { expect }
+```
+
+**Benefícios:**
+- Os testes em `playwright/e2e/<modulo>/` importam `test` e `expect` de `../../support`.
+- O parâmetro `{ app }` disponibiliza namespaces limpos (`app.mission.*`, `app.store.*`, `app.toast`) com auto-complete no TypeScript.
 
 ---
 
-## Lacunas e decisões pendentes
+### 3.2. Camada de Abstração de Interface (PCOM) (`playwright/support/pages/`)
 
-Nenhum item abaixo foi resolvido ou transformado em cenário. Permanecem em aberto até decisão.
+* **Páginas por Módulo:** Encapsulam as rotas pertencentes a cada módulo funcional (`playwright/support/pages/mission-control/` e `playwright/support/pages/storefront/`).
+* **Componentes Compartilhados:** Componentes residem em `playwright/support/pages/shared/` **apenas** quando mais de um módulo consome o elemento (ex.: `toast.ts`). Componentes específicos (ex.: `navbar.ts` do Mission Control) pertencem à pasta do seu próprio módulo.
+* **Imports internos:** Page Objects importam tipos e helpers de `playwright/support/` (ex.: `../../types`, `../../helpers`), nunca de pastas na raiz do repositório.
 
-### Registradas na documentação de origem
+#### Diretriz de Seletores (Selector Strategy)
 
-| # | Pendência | Por que importa | Funcionalidade | Quem decide |
-|---|---|---|---|---|
-| P1 | O que acontece financeiramente no simulador se o pagamento for aprovado, mas a reserva falhar por conflito de assento? Haverá mensagem sobre estorno? | Define a experiência do viajante e a mensagem de erro correta. | Pagamento | Produto |
-| P2 | Missões cuja data de partida já ocorreu continuam no catálogo? Se sim, é possível comprar passagem para o passado? Não há regra de negócio definida. | Evita reservas ilógicas caso não exista expiração automática. | Busca de Missões | Produto |
-| P3 | Existe retenção temporária (lock) dos assentos enquanto o viajante preenche o checkout? A documentação de origem registrou a hipótese de que o assento fica livre para concorrência até o momento exato do pagamento. Essa hipótese não está validada e não é critério de aceitação. | Impacta a quantidade de cenários de concorrência e a arquitetura. | Assentos e Pagamento | Produto e DEV |
-| P4 | Existe cancelamento de reservas prontas? Se existir, missões esgotadas poderiam reabrir vagas. O texto não cita essa jornada. | Define se é preciso tratar missões que voltam a ter lugares. | N/A | Produto |
+1. **`page.getByRole()`**: Primeira escolha para botões, links, títulos, diálogos e alertas.
+2. **`page.getByLabel()`**: Preferencial para inputs associados a rótulos.
+3. **`page.getByPlaceholder()`**: Usado para campos de entrada de texto com dicas descritivas.
+4. **`page.getByTestId()`**: Utilizado quando a semântica de acessibilidade não for suficiente.
+5. **Seletores a Evitar**: XPath absoluto, subidas no DOM (`/..`) e dependência exclusiva de classes de estilização (CSS).
 
-### Identificadas durante a refatoração
+---
 
-| # | Lacuna | Detalhe |
-|---|---|---|
-| L1 | Busca com as quatro bases selecionadas | A regra de busca diz que selecionar todas as bases equivale a não selecionar nenhuma (a especificação de origem previa 0, 1 e 4 bases), mas só há cenários para nenhuma e para uma base. |
-| L2 | Seleção de exatamente 1 assento | A especificação de origem previa 0, 1 e 4 assentos, mas só há cenários para 0 e 4. |
-| L3 | Cartões de teste | Os números dos cartões de teste e o que cada um define não estão documentados. A especificação de origem previa o status "Negado", sem cenário correspondente. A frase "demais válidos dão erro de dados" não esclarece quais cartões entram nessa regra. |
-| L4 | Textos das mensagens | O texto exato de cada aviso e mensagem de erro (ausência de missões, assento ocupado, validação de campo, pagamento recusado, concorrência) não está documentado. Os cenários descrevem apenas o sentido da mensagem. |
-| L5 | Valores | O preço dos assentos e o valor total calculado não estão documentados. |
-| L6 | Detalhes sem regra de negócio documentada | Estes itens aparecem somente nos cenários originais: ordenação por data de partida mais próxima, resumo de filtros ativos com quantidade de resultados, atalho para limpar a busca, código de reserva de seis caracteres, uma passagem por passageiro, aviso de cobrança simulada, dados preservados na tela de pagamento e foco no campo inválido. Foram mantidos como estavam e precisam de confirmação do Produto. |
-| L7 | Nome e passaporte em maiúsculas | A regra de passaporte diz que ele é salvo em uppercase, mas não há cenário que o verifique nem dados concretos (nomes e passaportes) além do tamanho em caracteres. |
-| L8 | Missões "vigentes" | O cenário de ausência de missões usa o termo "vigentes", cujo significado depende de P2. |
+### 3.3. Camada de Suporte e Banco de Dados (`playwright/support/db.ts`)
+
+O acesso direto ao banco PostgreSQL é feito utilizando **Kysely** com **pg Pool**, com funções agrupadas tematicamente:
+- **`// ---- missions ----`**: Funções de ciclo de vida e CRUD de missões (`cleanMission`, `cleanAndInsertMission`, `insertMission`, `deleteMission`).
+- **`// ---- reservations ----`**: Operações de reservas (`deleteReservation`).
+- **`// ---- tickets ----`**: Operações de bilhetes (`deleteTicket`).
+
+---
+
+### 3.4. Camada de Especificação de Testes (`playwright/e2e/`)
+
+Os cenários são implementados seguindo a estrutura **Arrange-Act-Assert (AAA)** dentro das pastas dos seus módulos em `playwright/e2e/<modulo>/`.
+
+> [!IMPORTANT]
+> **Nota de Isolamento de Dados:**
+> 1. Cada cenário deve utilizar **IDs de missão exclusivos** (ex.: `LP-0128A`, `LP-3001A`) para evitar colisões entre testes paralelos do Mission Control e do Storefront.
+> 2. No **Storefront**, sempre validar missões específicas semeadas pelo próprio teste, **nunca asserções baseadas em contagem total de missões ou posição fixa na lista**, pois a vitrine pública reflete dados compartilhados.
+
+---
+
+## 4. Configuração de Execução e Projects (`playwright.config.ts`)
+
+A suíte organiza os módulos em `projects` independentes no Playwright. O `testDir` raiz restringe a descoberta à pasta `playwright/e2e`, e cada project aponta para o subdiretório do módulo:
+
+```typescript
+export default defineConfig({
+  testDir: './playwright/e2e',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 2 : 0,
+  workers: process.env.CI ? 1 : undefined,
+  reporter: 'html',
+  use: {
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure'
+  },
+  projects: [
+    {
+      name: 'mission-control',
+      testDir: './playwright/e2e/mission-control',
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: 'http://localhost:3000',
+      },
+    },
+    {
+      name: 'storefront',
+      testDir: './playwright/e2e/storefront',
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: 'http://localhost:3000', // TODO: confirmar baseURL do storefront
+      },
+    },
+  ],
+});
+```
+
+### Comandos de Execução
+
+- **Executar todos os testes:**
+  ```bash
+  npx playwright test
+  ```
+- **Executar apenas o módulo Mission Control:**
+  ```bash
+  npx playwright test --project=mission-control
+  ```
+- **Executar apenas o módulo Storefront:**
+  ```bash
+  npx playwright test --project=storefront
+  ```
+- **Listar testes por projeto sem executar:**
+  ```bash
+  npx playwright test --list --project=mission-control
+  npx playwright test --list --project=storefront
+  ```
+
+---
+
+## 5. Como Adicionar um Novo Módulo
+
+Para criar um novo módulo no projeto (por exemplo, `checkout` ou `account`), siga o roteiro:
+
+1. **Criar a estrutura de páginas:**  
+   Crie a pasta `playwright/support/pages/<modulo>/` e implemente os Page Objects específicos da funcionalidade.  
+   *Regra de Componentes:* Um componente só deve ir para `playwright/support/pages/shared/` se for comprovadamente reutilizado por mais de um módulo; caso contrário, deve ficar dentro de `playwright/support/pages/<modulo>/`.
+
+2. **Registrar no App Fixture:**  
+   Em `playwright/support/index.ts`, importe os Page Objects criados e adicione um novo grupo no objeto `createApp`:
+   ```typescript
+   const createApp = (page: Page) => ({
+     mission: { ... },
+     store: { ... },
+     novoModulo: {
+       minhaPage: new MinhaPage(page),
+     },
+     toast: new Toast(page),
+   })
+   ```
+
+3. **Criar a estrutura de testes:**  
+   Crie a pasta `playwright/e2e/<modulo>/` e adicione seus arquivos de especificação `*.spec.ts`, importando `{ test, expect }` de `../../support` e consumindo `app.novoModulo.minhaPage`.
+
+4. **Configurar o Project no Playwright:**  
+   Em `playwright.config.ts`, adicione a nova entrada em `projects`:
+   ```typescript
+   {
+     name: 'novo-modulo',
+     testDir: './playwright/e2e/novo-modulo',
+     use: {
+       ...devices['Desktop Chrome'],
+       baseURL: 'http://localhost:3000',
+     },
+   }
+   ```
+
+---
+
+## 6. Recomendações e Próximos Passos de Evolução
+
+> [!NOTE]
+> **Aviso de Priorização:** As recomendações descritas abaixo representam oportunidades de evolução técnica e melhorias mapeadas para a maturidade do projeto, porém **não serão priorizadas neste momento**. O foco atual permanece na expansão da cobertura e estabilização dos cenários existentes.
+
+1. **Gestão de Variáveis de Ambiente (`.env`):**  
+   Extrair a string de conexão com o banco de dados e URLs base para arquivos `.env`, evitando credenciais codificadas diretamente em arquivos do repositório.
+
+2. **Reaproveitamento de Sessão de Autenticação (`storageState`):**  
+   Implementar um mecanismo de *setup* de autenticação global para persistir o estado do login (cookies/localStorage) em arquivo JSON, permitindo que os testes que exigem autenticação iniciem já autenticados sem refazer o login pela UI a cada teste.
+
+3. **Fábrica de Dados Dedicada (Data Factories):**  
+   Estruturar geradores de dados com `@faker-js/faker` encapsulados em módulos de *factory*, padronizando a geração de identificadores de missão (`LP-0000`), datas válidas e valores monetários.
+
+4. **Tratamento de Fechamento de Pool no Teardown:**  
+   Adicionar um hook de encerramento (`db.destroy()`) no encerramento da suíte para garantir liberação imediata das conexões do pool do PostgreSQL.

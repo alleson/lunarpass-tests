@@ -1,49 +1,45 @@
-# Da Especificação Gherkin ao Teste Playwright no Lunar Pass
+# Do Gherkin ao teste (Lunar Pass)
 
-O Gherkin declarativo expressa comportamentos e regras de negócio sem citar elementos técnicos de tela (sem tags HTML, IDs ou seletores). A skill traduz cada declaração em código Playwright que respeita rigorosamente a arquitetura do Lunar Pass.
+O Gherkin declarativo descreve o comportamento de negócio. A automação traduz cada parte para o código **sem mudar o que foi especificado**, usando as camadas do Lunar Pass.
 
----
+A especificação pode estar na conversa, num arquivo do projeto ou em `docs/storefront.md`. Palavras-chave podem aparecer em texto puro, em **negrito** ou em `.feature`.
 
-## 1. Mapeamento de Conceitos
+## Como cada parte vira código
 
-| Elemento Gherkin | Tradução no Lunar Pass | Como Implementar |
+| Gherkin | No teste | Como no Lunar Pass |
 |---|---|---|
-| **Funcionalidade** | Arquivo `*.spec.ts` na pasta do módulo | Ex.: `playwright/e2e/storefront/search.spec.ts` para busca de missões |
-| **Contexto** | `test.beforeEach` no spec | Setup inicial comum a todos os cenários (ex.: navegar para a home ou autenticar no Mission Control) |
-| **Dado** | Bloco `// Arrange` no teste | Pré-condição de dados via **Kysely** (`cleanAndInsertMission` em `playwright/support/db.ts`). Setup via UI apenas quando o próprio teste valida essa navegação |
-| **Quando** | Bloco `// Act` no teste | Ações do usuário invocando métodos de Page Objects via fixture `{ app }` (`app.store.*`, `app.mission.*`) |
-| **Então** / **E** | Bloco `// Assert` no teste | Asserções do Playwright (`expect(...)`) sobre locators de Page Objects ou componentes compartilhados (`app.toast`) |
-| **Esquema do Cenário** | Testes parametrizados | Array com os dados de `Exemplos:` iterado gerando um `test(...)` independente por linha |
+| **Contexto** | `test.beforeEach` do arquivo | Mission Control autenticado: `app.mission.loginPage.go()`, `login` com o usuário já usado em `login.spec.ts` / `register.spec.ts`, e espera do logout visível. Storefront: navegação via `app.store.homePage.go()` quando o spec da área já faz isso no teste (hoje o `home.spec.ts` chama `go()` dentro de cada teste, não no `beforeEach` — copie o spec da área). |
+| **Dado** | Arrange | Preferir `cleanMission` / `cleanAndInsertMission` de `playwright/support/db.ts`. Pela tela só quando o próprio cenário pede a navegação. |
+| **Quando** | Act | Ações do usuário por métodos do Page Object (`app.mission.*` ou `app.store.*`). |
+| **Então** / **E** | Assert | Uma asserção para cada resultado esperado, sobre localizadores do Page Object (ou `app.toast`). |
+| **Esquema do Cenário** + **Exemplos** | Um teste por linha | Lista de dados percorrida com um `test` por item. |
+| Anotações (regra de origem, IDs) | Nada | Não viram código. |
 
----
+## Título do teste
 
-## 2. Nomenclatura dos Testes
+Regra desta skill para testes **novos** (não renomeie os antigos):
 
-- No Lunar Pass, adote títulos em português que reflitam fielmente o cenário especificado:
-  - O nome exato do cenário: `test('Buscar missões filtrando por uma base específica', ...)`
-  - Ou o formato comportamental contextualizado: `test('deve buscar missões filtrando por uma base específica', ...)`
-- Para **Esquema do Cenário**, identifique a variante testada no título:
-  ```typescript
-  const examples = [
-    { tamanhoNome: 3, tamanhoPassaporte: 5, resultado: 'Sucesso', motivo: 'Mínimos válidos' },
-    { tamanhoNome: 120, tamanhoPassaporte: 30, resultado: 'Sucesso', motivo: 'Máximos válidos' },
-    { tamanhoNome: 2, tamanhoPassaporte: 15, resultado: 'Erro', motivo: 'Nome abaixo do mínimo' },
-  ]
+- Cenário: o nome exato. `Cenário: Não deve cadastrar com código duplicado` vira `test('Não deve cadastrar com código duplicado', ...)`.
+- Esquema do Cenário: o nome seguido da identificação da linha, por exemplo `Validar os limites dos dados de identificação obrigatórios | tamanho_nome: 2`.
+- Um arquivo de spec por funcionalidade, em `playwright/e2e/<modulo>/`.
 
-  for (const item of examples) {
-    test(`validar passageiro: nome ${item.tamanhoNome} e passaporte ${item.tamanhoPassaporte} (${item.motivo})`, async ({ app }) => {
-      // ...
-    })
-  }
-  ```
+## Módulo
 
----
+| Área | Pasta do spec | Fixture | Project |
+|---|---|---|---|
+| Autenticação, cadastro e painel de missões | `playwright/e2e/mission-control/` | `app.mission`, `app.toast` | `mission-control` |
+| Vitrine pública | `playwright/e2e/storefront/` | `app.store`, `app.toast` se a tela usar toast | `storefront` |
 
-## 3. Gestão de Lacunas e Ambiguidades
+Se a área não for nenhum dos dois, pare e pergunte. Só crie terceiro módulo se o usuário pedir, seguindo `docs/arquitetura.md` seção 5.
 
-| Situação no Requisito | O que Fazer |
+## Quando o cenário não é suficiente
+
+| Situação | O que fazer |
 |---|---|
-| **Regra a investigar (ex.: P1-P4 de `docs/storefront.md`)** | Não assuma decisões técnicas sem confirmação. Registre a dúvida no resumo e automatize apenas os cenários com regras explícitas. |
-| **Mensagem de tela não detalhada no Gherkin** | Utilize o texto real identificado na descoberta de tela com o Playwright MCP e anote no resumo: *"Texto observado na UI, não detalhado no Gherkin"*. |
-| **Ação impedida por estado da tela (ex.: botão desabilitado)** | Não force a ação. Valide o estado restritivo: `await expect(botao).toBeDisabled()`. |
-| **A tela se comporta diferente do Então** | Mantenha a asserção original. Não mude o teste para passar: relate o possível defeito da aplicação. |
+| O **Então** não diz o que verificar | Pergunte antes de escrever |
+| O **Então** descreve uma mensagem sem o texto exato | Use o texto que a tela mostra e registre no resumo: "texto observado, não definido na especificação" |
+| O **Quando** é uma ação que a tela impede | Não force o clique. Verifique o estado que impede a ação (`toBeDisabled`) e explique em comentário no Act |
+| O **Então** não tem correspondência clara na tela | Automatize o que é verificável, use o elemento mais próximo e registre a divergência no resumo |
+| O **Dado** exige estado que `db.ts` / `types.ts` não cobrem | Pergunte. Não invente coluna, tabela ou campo |
+| O cenário depende de decisão de negócio em aberto (ex.: itens "A investigar" em `docs/storefront.md`) | Não automatize. Registre como pendente |
+| A tela se comporta diferente do **Então** | O teste fica falhando. Reporte como possível defeito do produto |

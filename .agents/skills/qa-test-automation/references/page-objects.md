@@ -1,59 +1,24 @@
-# Page Component Object Model (PCOM) no Lunar Pass
+# Page Objects (Lunar Pass)
 
-No Lunar Pass, a abstração da interface com o usuário segue o padrão **Page Component Object Model (PCOM) Modular**, garantindo baixo acoplamento, alta manutenibilidade e tipagem estrita no TypeScript.
+Um Page Object representa uma tela ou componente e expõe o que o usuário faz nela. O teste lê pela fixture `app`.
 
----
+## Onde vive
 
-## 1. Organização de Pastas por Módulo
+| Tipo | Pasta | Exemplos reais |
+|---|---|---|
+| Mission Control | `playwright/support/pages/mission-control/` | `login.page.ts`, `dash.page.ts`, `register.page.ts`, `navbar.ts` |
+| Storefront | `playwright/support/pages/storefront/` | `home.page.ts` |
+| Compartilhado entre módulos | `playwright/support/pages/shared/` | `toast.ts` |
 
-Os Page Objects e componentes são organizados estritamente pelo módulo de negócio a que pertencem:
+Regra de `shared/`: só se **mais de um módulo** consome o elemento. Navbar não é shared.
 
-```plaintext
-playwright/support/pages/
-├── mission-control/         # Páginas e componentes do módulo Mission Control
-│   ├── dash.page.ts         # Painel administrativo
-│   ├── login.page.ts        # Autenticação
-│   ├── navbar.ts            # Barra de navegação exclusiva do Mission Control
-│   └── register.page.ts     # Cadastro de missões
-├── storefront/              # Páginas e componentes da vitrine pública de viagens
-│   ├── home.page.ts         # Página inicial
-│   ├── missions.page.ts     # Listagem e busca de missões
-│   └── booking.page.ts      # Escolha de assentos e reserva
-└── shared/                  # Componentes COMPARTILHADOS por múltiplos módulos
-    └── toast.ts             # Mensagens flutuantes de feedback do sistema
-```
+Imports internos: tipos e helpers de `playwright/support/` (`../../types`, `../../helpers`), nunca da raiz.
 
-> [!IMPORTANT]
-> **Regra dos Componentes Compartilhados:**
-> Um componente reside em `playwright/support/pages/shared/` **apenas** quando for comprovadamente consumido por mais de um módulo (como o `toast.ts`).
-> Componentes específicos de um módulo (como `navbar.ts`, que só existe no Mission Control) devem ficar obrigatoriamente dentro da pasta do módulo correspondente.
+## Registro na fixture
 
----
+Arquivo: `playwright/support/index.ts`. Padrão real:
 
-## 2. Injeção de Dependências e Registro na Fixture `app`
-
-**Nunca** instancie classes de Page Objects diretamente nos testes com `new LoginPage(page)`.
-Toda a disponibilização de páginas é feita via injeção de dependências estendendo a fixture `{ app }` em `playwright/support/index.ts`.
-
-### Como Registrar um Novo Page Object ou Componente:
-
-1. Importe a classe no arquivo `playwright/support/index.ts`.
-2. Adicione a instância dentro do grupo funcional apropriado (`mission`, `store` ou novo módulo) na função `createApp`:
-
-```typescript
-// playwright/support/index.ts
-import { test as base, expect, Page } from '@playwright/test'
-
-import { LoginPage } from './pages/mission-control/login.page'
-import { DashPage } from './pages/mission-control/dash.page'
-import { RegisterPage } from './pages/mission-control/register.page'
-import { Navbar } from './pages/mission-control/navbar'
-
-import { HomePage } from './pages/storefront/home.page'
-import { MissionsPage } from './pages/storefront/missions.page' // [NOVO]
-
-import { Toast } from './pages/shared/toast'
-
+```ts
 const createApp = (page: Page) => ({
   mission: {
     loginPage: new LoginPage(page),
@@ -63,52 +28,44 @@ const createApp = (page: Page) => ({
   },
   store: {
     homePage: new HomePage(page),
-    missionsPage: new MissionsPage(page), // [REGISTRADO]
   },
   toast: new Toast(page),
 })
-
-type App = ReturnType<typeof createApp>
-
-export const test = base.extend<{ app: App }>({
-  app: async ({ page }, use) => {
-    await use(createApp(page))
-  },
-})
-
-export { expect }
 ```
 
-3. Nos testes, o acesso é direto e tipado: `app.mission.*`, `app.store.*`, `app.toast`.
+Page Object novo de Mission Control entra em `mission`. De Storefront, em `store`. Toast compartilhado permanece em `app.toast`. Não instancie Page Object no spec.
 
----
+## Estilo — copie o vizinho
 
-## 3. Regras para Construção de Page Objects
+Os Page Objects atuais **não são uniformes**. Arquivo novo deve parecer com o da mesma pasta, não com um modelo genérico.
 
-1. **Uma classe por arquivo:** nomeada em PascalCase (`<Entidade>Page` ou `<Componente>`), em arquivo `<entidade>.page.ts` ou `<componente>.ts`.
-2. **Construtor recebendo `page: Page`:**
-   ```typescript
-   export class MissionsPage {
-     readonly page: Page
-     // locators como readonly
-     constructor(page: Page) {
-       this.page = page
-     }
-   }
-   ```
-3. **Locators como propriedades `readonly`:** inicializados no construtor utilizando a estratégia de seletores do Lunar Pass (ver `docs/aderencia.md` e `references/descoberta-de-tela.md`).
-4. **Locators dinâmicos como métodos auxiliares:** quando um elemento depende de parâmetro (ex.: código de missão, assento), declare um método que retorna o `Locator`:
-   ```typescript
-   missionItem(missionCode: string): Locator {
-     return this.page.locator(`[data-mission-code="${missionCode}"]`)
-   }
-   
-   seatButton(seatNumber: string): Locator {
-     return this.page.getByRole('button', { name: new RegExp(`Assento ${seatNumber}`) })
-   }
-   ```
-5. **Ações como métodos declarativos:** métodos representam ações do usuário em inglês (`go()`, `search()`, `selectSeat()`), recebendo valores por parâmetro.
-6. **Navegação com rotas relativas:** use caminhos relativos (`await this.page.goto('/missions')`), aproveitando a `baseURL` configurada no project do Playwright.
-7. **Sem `expect` dentro do Page Object:** as validações de negócio pertencem exclusivamente aos testes (*Assert* no spec). Exceção controlada: asserções de preenchimento ou renderização reativa indispensáveis para sincronização de formulários da própria tela.
-8. **Sem dados de teste hardcoded:** não inclua nomes de passageiros, credenciais ou valores financeiros dentro do Page Object.
-9. **Simplicidade acima de tudo:** É **terminantemente proibido** criar `BasePage`, classes abstratas, proxies dinâmicos ou novas camadas de abstração. O projeto prioriza código direto, legível e padrão.
+Padrões observados:
+
+- Classe exportada, construtor com `page: Page`.
+- Alguns locators `readonly` no construtor (`alert`, `title`, `addButton`, `logout`, `slogan`, `message`).
+- Campos de formulário em `login` e `register` ficam **inline no método**, não como propriedades.
+- `LoginPage.go` e `RegisterPage.submit` usam `expect` (sincronização). `DashPage`, `Navbar`, `Toast`, `HomePage` não usam.
+- `goto` hoje com URL absoluta (`http://localhost:3000/...`). Ver dúvida 1 em `SKILL.md`.
+- Sem dados de teste nem credenciais no Page Object (`login` recebe email/senha por parâmetro).
+- Sem `waitForTimeout`.
+- `RegisterPage.submit` recebe `Mission` e usa `formatDate` para a data de volta.
+
+## Regras para o que você cria
+
+1. **Um arquivo por tela** (`FooPage` em `foo.page.ts`) ou componente (`Navbar` em `navbar.ts`).
+2. Locators na ordem de `descoberta-de-tela.md`.
+3. Elemento que depende de dado vira método que devolve `Locator` (ex.: item da missão pelo código), se a tela permitir identificar assim.
+4. Métodos são ações: `go()`, `login(email, password)`, `submit(mission)`.
+5. Sem dados de teste hardcoded.
+6. Sem espera fixa.
+7. Não refatore Page Object existente. Ao completar: acrescente locators/métodos sem mudar o comportamento dos que existem; se precisar mudar o que já existe, pergunte.
+
+## Reutilizar ou criar?
+
+| Situação | Decisão |
+|---|---|
+| A tela já tem Page Object | Reutilize e complete |
+| O elemento é usado por mission-control e storefront | `pages/shared/` e, se ainda não estiver, `app.toast`-like na raiz de `createApp` |
+| O elemento aparece em várias telas de um módulo (ex.: navbar) | Componente na pasta do módulo |
+| Tela nova do módulo existente | Arquivo novo na pasta do módulo + entrada no grupo já existente de `createApp` |
+| Módulo novo | Só com pedido explícito; roteiro em `docs/arquitetura.md` seção 5 |

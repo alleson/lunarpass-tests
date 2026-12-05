@@ -1,81 +1,51 @@
-# Gestão de Massa de Teste no Lunar Pass
+# Massa de teste (Lunar Pass)
 
-O Lunar Pass adota o padrão **Data Management Híbrido com Database Direct Seeding**, onde a preparação e limpeza do estado ocorrem diretamente no banco de dados PostgreSQL (Supabase) via **Kysely**. Isso acelera drasticamente a execução dos testes, eliminando fluxos lentos de navegação manual de UI para setup de pré-condições.
+A massa é **híbrida, direto no PostgreSQL via Kysely** (`playwright/support/db.ts`). Não prepare estado navegando a UI quando a função de banco já cobre o **Dado**.
 
----
+## Funções existentes
 
-## 1. Conexão e Utilitários de Banco (`playwright/support/db.ts`)
+| Função | Uso observado |
+|---|---|
+| `cleanMission(mission)` | Apaga reservas, tickets e a missão pelo `mission.id`. Usado antes de cadastrar missão nova em `register.spec.ts`. |
+| `cleanAndInsertMission(mission)` | Limpa e insere. Usado no cenário de código duplicado. |
+| `insertMission(mission)` | Insert puro. |
+| `deleteMission(id)` | Delete da missão. |
+| `deleteReservation(missionId)` | Delete de reservas da missão. |
+| `deleteTicket(missionId)` | Delete de tickets da missão. |
 
-A conexão é gerenciada com `pg.Pool` e Kysely utilizando `CamelCasePlugin` para mapear automaticamente colunas em snake_case para propriedades em camelCase no TypeScript.
+Não há função de insert de reserva ou ticket no arquivo atual. Não invente.
 
-### Funções Disponíveis por Seção
+## Tipo `Mission` (`playwright/support/types.ts`)
 
-```typescript
-// ---- missions ----
-cleanMission(mission: Mission): Promise<void>          // Deleta reservas, tickets e a missão
-cleanAndInsertMission(mission: Mission): Promise<void> // Limpa e insere a missão de forma atômica
-insertMission(mission: Mission): Promise<void>         // Insere a missão
-deleteMission(id: string): Promise<void>               // Deleta a missão pelo ID
+Campos usados nos specs: `id`, `rocket`, `baseId`, `departureDate`, `returnDate`, `price`.
 
-// ---- reservations ----
-deleteReservation(missionId: string): Promise<void>    // Remove reservas associadas à missão
+`baseId` nos testes existentes: `'aurora'`, `'orion'` (valores de option, não o rótulo "Aurora").
 
-// ---- tickets ----
-deleteTicket(missionId: string): Promise<void>         // Remove tickets emitidos para a missão
-```
+Datas no objeto: `AAAA-MM-DD`. Exibição na tela de cadastro via `formatDate` (`helpers.ts`).
 
-### Tipos de Domínio (`playwright/support/types.ts`)
+`Reservation` e `Ticket` só têm `missionId`. Se o cenário precisar de assento ocupado, passagem emitida ou outros campos, **pergunte** — a estrutura de tabelas não está descrita além desses tipos.
 
-```typescript
-export interface Mission {
-  id: string            // Formato LP-0000 ou LP-0000A
-  rocket: string        // Ex.: 'Starship'
-  baseId: string        // Ex.: 'alpha', 'orion', 'aurora', 'selene'
-  departureDate: string // Formato YYYY-MM-DD
-  returnDate: string    // Formato YYYY-MM-DD
-  price: number         // Valor numérico (ex.: 1000.00)
-}
+## Isolamento
 
-export interface Reservation {
-  missionId: string
-}
+1. **ID exclusivo por cenário.** Formato já usado: `LP-` + quatro dígitos + letra (`LP-0128A`, `LP-3001A`). Procure no repositório antes de escolher. Colisão em paralelo gera `duplicate key`.
+2. **Estado conhecido antes de agir:** `cleanMission` ou `cleanAndInsertMission`, como o spec da área.
+3. **Specs atuais não usam `afterEach`.** Não introduza sem pedido (dúvida 5 em `SKILL.md`).
+4. Dados válidos para regras que não estão em teste: datas futuras, preço positivo, `baseId` que a tela aceita.
+5. **Storefront:** nunca `toHaveCount` da lista inteira nem `nth()`. Localize a missão do teste.
+6. **Não altere** missões que o teste não criou nem o usuário de demonstração.
 
-export interface Ticket {
-  missionId: string
-}
-```
+## Credenciais e conexão
 
----
+- Connection string está em `db.ts`. **Não altere. Não copie para a skill, resumo ou novos arquivos.**
+- Login de Mission Control: o mesmo email já usado em `login.spec.ts` e `register.spec.ts`. Não cadastre usuário pela UI nem pelo banco (não há função para isso).
 
-## 2. Regras de Isolamento de Dados
+## Quando falta uma função de massa
 
-1. **IDs de Missão Exclusivos:**
-   - Todo teste deve utilizar um identificador único de missão (ex.: `LP-0128A`, `LP-3001A`, `LP-5050X`).
-   - Nunca compartilhe o mesmo ID entre arquivos `.spec.ts` ou cenários diferentes. Em execuções paralelas (`fullyParallel: true`), colisões geram erro de violação de chave primária (`duplicate key value violates unique constraint "missions_pkey"`).
-2. **Ciclo de Vida Limpo (Clean-Before & Clean-After):**
-   - **Antes do teste (Arrange):** Execute `await cleanMission(mission)` ou `await cleanAndInsertMission(mission)` para assegurar estado limpo e conhecido.
-   - **Depois do teste (Teardown):** Adicione `test.afterEach(async () => { await cleanMission(mission) })` para garantir a remoção de resíduos mesmo quando o teste falha ou lança exceção.
-3. **Dados Complementares com Faker:**
-   - Para valores aleatórios válidos (como nomes fictícios de passageiros ou números de documento), use `@faker-js/faker`:
-     ```typescript
-     import { faker } from '@faker-js/faker'
-     ```
-4. **Formatação de Datas:**
-   - Utilize a função utilitária `formatDate` de `playwright/support/helpers.ts` para converter datas no formato `AAAA-MM-DD` para o texto exibido na aplicação (ex.: `'2028-01-27'` → `'27 de jan. de 2028'`).
+1. Confirme no código existente (`db.ts`, `types.ts`, specs) quais tabelas e campos existem. Não invente.
+2. Se a lacuna for só uma composição das funções atuais (ex.: `cleanMission` + `insertMission`), use as funções atuais.
+3. Se precisar de campo ou tabela novos, pergunte.
+4. Nunca altere o `Pool`, SSL, host ou a connection string.
 
----
+## Faker
 
-## 3. Como Adicionar Novas Operações de Banco
-
-Se um novo cenário exigir manipulação de tabelas ainda não cobertas (por exemplo, passageiros, pagamentos ou bases lunares):
-
-1. **Atualize `playwright/support/types.ts`:** Declare a interface tipada da nova entidade.
-2. **Atualize a interface `Database` em `playwright/support/db.ts`:** Mapeie o nome da tabela no Kysely.
-3. **Mantenha os comentários temáticos de seção:** Agrupe as funções correlatas com comentários padronizados:
-   ```typescript
-   // ---- passengers ----
-   export async function deletePassenger(passport: string) {
-     await db.deleteFrom('passengers').where('passport', '=', passport).execute()
-   }
-   ```
-4. **Proibido alterar a infraestrutura:** Nunca modifique a connection string, parâmetros de SSL ou credenciais de acesso existentes no arquivo `db.ts`.
+`@faker-js/faker` já é usado em `register.spec.ts` para gerar código **inválido** (fora do formato `LP-0000`). Não crie factories. Não use faker para IDs de missão válidos — IDs válidos nos testes atuais são literais exclusivos.
