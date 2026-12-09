@@ -5,7 +5,7 @@ test.beforeEach(async ({ app }) => {
     // Arrange - preparação do cenário
     await app.mission.loginPage.go()
 })
-
+// teste
 test('deve autenticar no controle de missões', async ({ app }) => {
     // Act - Execução da ação
     await app.mission.loginPage.login('buzz@lunarpass.dev', 'pwd123')
