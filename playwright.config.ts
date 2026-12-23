@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 if (existsSync('.env')) process.loadEnvFile();
 
-const baseURL = process.env.BASE_URL ?? 'http://localhost:3000';
+const baseURL = process.env.BASE_URL ?? 'https://lunarpass-alleson.vercel.app/';
 
 /**
  * See https://playwright.dev/docs/test-configuration.
